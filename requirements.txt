@@ -1,0 +1,7 @@
+numpy>=1.24
+Pillow>=10
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.20
+matplotlib>=3.7
+httpx>=0.28,<1
