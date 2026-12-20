@@ -25,6 +25,8 @@ class LayerNorm:
         return normalized * self.weight + self.bias
 
 
+# 图像与文本编码器共用注意力实现。B 表示批量，L 表示序列长度，D 表示每个位置的特征维数。
+# H 个头分别计算自己的注意力，每个头处理 64 维。不同样本之间不会相互传递信息。
 class MultiHeadAttention:
     def __init__(self, weights, prefix, heads):
         self.qkv_weight = weights[prefix + '.in_proj_weight']  # [3D,D]
@@ -47,6 +49,7 @@ class MultiHeadAttention:
         """TODO-03: Compute H-head attention; input/output [B,L,D]."""
         # Step 1: Apply the combined linear projection; [B,L,D] -> [B,L,3D]. [TODO-03]
         # Original OpenCLIP linear weights are [out,in], so use weight.T.
+        # Q 表示当前位置想查找的特征，K 用于匹配各个位置，V 是按匹配权重汇总的内容。
         qkv = x @ self.qkv_weight.T + self.qkv_bias
 
         # Step 2: Slice the last axis into three D-feature arrays Q, K and V. [TODO-03]
@@ -113,6 +116,7 @@ class GELU:
         return 0.5 * x * (1.0 + erf_values)
 
 
+# 注意力负责在不同位置间交换信息，MLP 在各位置独立变换特征。两个残差相加都保持原张量形状。
 class TransformerBlock:
     def __init__(self, weights, prefix, heads):
         self.norm1 = LayerNorm(weights[prefix+'.ln_1.weight'],weights[prefix+'.ln_1.bias'])
@@ -150,6 +154,8 @@ class TransformerBlock:
         # Step 8: Add the MLP output to x (second residual); [B,L,D]. [TODO-04]
         return x + hidden
 
+# 阅读顺序为 patchify 切图、embed 添加位置、__call__ 经过多层注意力并输出图像向量。
+# 224×224 的图片每边分成 7 个 32 像素的块，49 个块加上汇总整图的 CLS，共 50 个位置。
 class ImageEncoder:
     def __init__(self, weights):
         self.patch_weight = weights['visual.conv1.weight'].reshape(768, 3072) # [768,3072]
@@ -190,6 +196,7 @@ class ImageEncoder:
         tokens = np.concatenate((cls, tokens), axis=1)
 
         # Step 5: Add the learned position vectors by broadcasting; [B,50,768]. [TODO-05]
+        # 位置向量让模型区分内容相同但位置不同的图块。所有图片共用同一组位置向量。
         return tokens + self.position
 
     def __call__(self, images):

@@ -16,6 +16,7 @@ def main():
     rows = records()
     CACHE.mkdir(exist_ok=True)
     log = CACHE / "downloads.log"
+    # ready 统计通过解码的文件总数，downloaded 只统计本次新增，streak 用于判断是否暂停下载。
     ready = streak = downloaded = 0
     # 先找缺失的图片，防止用本地演示图得出网络正常的结论。
     existing = {p.name for folder in (ROOT / "raw/images", ROOT / "demo_data/images")
@@ -33,6 +34,7 @@ def main():
                 print(message, flush=True)
                 print(message, file=errors, flush=True)
                 streak += 1
+                # 429 表示服务端要求降低请求频率。立即停止，保留已下载的文件供下次复用。
                 if args.check or streak >= 10 or (isinstance(exc, HTTPError) and exc.code == 429):
                     raise SystemExit("下载已暂停。请检查网络、原图访问权限或下载日志 gallery/downloads.log。")
                 time.sleep(1)

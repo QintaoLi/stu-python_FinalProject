@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / "gallery"
 INDEX = CACHE / "index.db"
 SOURCE = ROOT / "data.csv"
+# 每批最多编码 4 条，控制 CPU 推理的内存占用。批次大小不限制检索时的候选数量。
 BATCH = 4
 
 
@@ -42,6 +43,7 @@ def initialize(db, rows):
         id INTEGER PRIMARY KEY, article_id TEXT UNIQUE, caption TEXT, headline TEXT,
         url TEXT, image_path TEXT, img_feature BLOB, text_feature BLOB)""")
     db.execute("CREATE TABLE IF NOT EXISTS version (digest TEXT)")
+    # 数据库的 id 与 CSV 行号绑定。即使只改变两行的顺序，也不能继续沿用原来的索引。
     digest = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
     old = db.execute("SELECT digest FROM version").fetchone()
     if old:
@@ -80,6 +82,7 @@ def image_file(row, download):
             log.write(f"{row['article_id']},{row['image_sha256']},{actual}\n")
     if not path.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
+        # 先写临时文件，写完再改名。下载中断后，下次扫描不会把半张图片当成完整文件。
         temp = target.with_suffix(".part")
         temp.write_bytes(data)
         temp.replace(target)
@@ -89,6 +92,7 @@ def image_file(row, download):
 def vector_bytes(vector):
     if vector.shape != (512,) or not np.isfinite(vector).all():
         raise ValueError("特征维度或数值异常")
+    # 固定字节序和浮点精度，读取端 features.py 的 np.frombuffer 按同一格式还原向量。
     return vector.astype("<f4").tobytes()
 
 
@@ -104,6 +108,7 @@ def build(db, model, rows, local):
         for start in range(0, len(state), BATCH):
             texts, images = [], []
             for i, old_path, has_text in state[start:start+BATCH]:
+                # SQLite 数据行从 1 开始，Python 列表从 0 开始。跳过记录时也要保留原始行号。
                 row = rows[i-1]
                 if old_path:
                     if (ROOT / old_path).is_file() and has_text:
@@ -111,6 +116,7 @@ def build(db, model, rows, local):
                     # 本地文件被移动时，不能再把它作为文搜图的候选。
                     with db:
                         db.execute("UPDATE gallery SET image_path=NULL,img_feature=NULL WHERE id=?", (i,))
+                # --local 只处理本地已有的图文对。完整建库遇到网络中断时，仍可继续编码独立的文本。
                 if not network and Path(row["image_path"]).name not in available:
                     if not local and not has_text:
                         texts.append((i, description(row)))
@@ -133,12 +139,14 @@ def build(db, model, rows, local):
                         time.sleep(1)
                 if not has_text and (not local or loaded):
                     texts.append((i, description(row)))
+            # 图片和文本可能缺失不同的行。各自保存原行号，再把批次输出按相同顺序写回数据库。
             if texts:
                 features = model.encode_text([t for _, t in texts])
                 with db:
                     db.executemany("UPDATE gallery SET text_feature=? WHERE id=?",
                                    [(vector_bytes(v), i) for (i, _), v in zip(texts, features)])
             if images:
+                # 单张预处理结果已有批次维 [1,3,224,224]，沿第 0 维拼成 [B,3,224,224]。
                 features = model.image_encoder(np.concatenate([p for _, _, p in images]))
                 with db:
                     db.executemany("UPDATE gallery SET image_path=?,img_feature=? WHERE id=?",

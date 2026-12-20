@@ -8,6 +8,8 @@ from image_encoder import ImageEncoder
 from text_encoder import TextEncoder
 
 
+# 模型入口。图像和文字先分别预处理、编码，最后都表示成长度为 1 的 512 维向量。
+# 建库时批量编码并保存，查询时只需编码新输入，已入库的图片可以直接复用向量。
 class CLIP:
     def __init__(self, path=None):
         """Provided: Load only the fine-tuned OpenCLIP parameters and original BPE."""
@@ -34,6 +36,7 @@ class CLIP:
     def similarity(self, images, texts):
         """TODO-08: Compare normalized image/text vectors; return [N,M]."""
         # Step 1: Transpose text vectors; [M,512] -> [512,M]. (provided)
+        # 每行是一条样本。第 i 张图片和第 j 段文字的点积会出现在结果矩阵的 [i, j]。
         transposed = texts.T
 
         # Step 2: Multiply images [N,512] by texts [512,M] to obtain cosine scores. [TODO-08]
@@ -42,9 +45,11 @@ class CLIP:
     def contrastive_loss(self, images, texts):
         """TODO-09: Average image-to-text/text-to-image cross-entropy for B pairs."""
         # Step 1: Compute paired-batch cosine similarities; [B,B]. [TODO-09]
+        # 这里评估成对样本的对比损失。网页检索只需要 similarity 返回的分数，无需计算损失。
         scores = self.similarity(images, texts)
 
         # Step 2: Exponentiate the learned inverse-temperature parameter. (provided)
+        # 权重保存的是缩放系数的对数。还原后放大分数差异，影响交叉熵，但不改变排名。
         scale = np.exp(self.weights['logit_scale'])
 
         # Step 3: Multiply cosine scores by this scale to obtain logits; [B,B]. [TODO-09]

@@ -5,142 +5,336 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Findly · 多模态图文检索</title>
 <style>
-:root{--blue:#3257e7;--muted:#62718c;--pale:#eef2fb}
+:root {
+  color-scheme:dark;
+  --bg:#101612; --surface:#1c2820; --ink:#f6f8ed; --muted:#b2bdb4;
+  --lime:#d5fa8a; --line:#38453c; --glass:rgba(15,26,20,.91);
+  --pad:clamp(24px,3.6vw,76px);
+}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:#f4f7fc;color:#18213c;font:16px/1.5 Arial,"Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-main{width:92%;max-width:1200px;margin:auto;padding:28px 0}
-button,input,select{font:inherit;color:inherit}
-button,summary,select{cursor:pointer}
-button{padding:0;background:none;border:0}
-:focus-visible{outline:3px solid #86a8ff;outline-offset:3px}
-header,.row,.meta,footer,.brand,nav,form,.options,#upload{display:flex;align-items:center}
-header,.row,.meta,footer{justify-content:space-between}
-.brand{font:bold 27px Arial;gap:15px}
-.logo{width:23px;height:23px;border-radius:7px;background:var(--blue);box-shadow:10px 9px #90b8ff;margin:0 10px 8px 0}
-#status,.options,footer,small,#hint{color:var(--muted);font-size:14px}
-#count,.score,.rank,.axis{font-family:Consolas,monospace}
-#count{color:var(--blue);font-size:17px;margin:0 10px}
-h1{text-align:center;font-size:clamp(29px,4vw,41px);line-height:1.3;margin:31px 0 24px}
-nav{justify-content:center;gap:44px}
-nav button{color:var(--muted);padding:5px 0 8px;border-bottom:3px solid transparent}
-nav [aria-pressed=true]{font-weight:bold;color:var(--blue);border-color:currentColor}
-form{max-width:720px;margin:15px auto 0;border-radius:40px;padding:9px 9px 9px 28px;background:white;gap:22px;box-shadow:0 5px 0 #e0e7f5}
-form:focus-within{box-shadow:0 0 0 2px #b9cbff,0 5px 0 #e0e7f5}
-svg{flex:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Arial,"Microsoft YaHei",sans-serif}
+button,input,select{color:inherit;font:inherit}
+button,select,summary{cursor:pointer}
+button{padding:0;border:none;background:none}
+button:disabled{cursor:default;opacity:.5}
+button:hover:not(:disabled),a:hover,summary:hover{color:var(--lime)}
+:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.7;fill:none;flex:none;stroke-linecap:round;stroke-linejoin:round}
+a{color:inherit;text-decoration:none}
+a:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+button,nav,.tools,.search-bar,form,#upload,.filters,.mix,.row,.detail-actions,.panel,#history-items,.export,.tabbar,summary,.stats,footer,.meta,.arrows{display:flex;align-items:center;gap:10px}
+button{justify-content:center}
+.row,.search-bar,.export,footer{justify-content:space-between}
+header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:80px;padding:0 var(--pad);gap:14px}
+h1{margin:0;font:italic bold 35px Georgia,serif;letter-spacing:-1.6px}
+h1 span{color:var(--lime)}
+nav{gap:clamp(24px,4.6vw,78px);color:var(--muted)}
+nav button{padding:14px 0 17px;border-bottom:3px solid transparent;white-space:nowrap}
+nav [aria-pressed=true]{font-weight:bold;color:var(--lime);border-color:currentColor}
+.tools{justify-self:end;gap:clamp(12px,1.5vw,26px);font-size:14px}
+.tools button{gap:6px;white-space:nowrap;min-height:40px}
+.tools [aria-expanded=true]{color:var(--lime)}
+.panel,#history-items,.detail-actions,.tabbar,.export{flex-wrap:wrap}
+.panel{padding:14px var(--pad);border-block:1px solid var(--line);justify-content:center}
+.panel button,.detail-actions button,.export button,.tabbar button,#reset,#apply,.pill{padding:7px 15px;border-radius:30px;background:var(--surface);font-size:14px;overflow-wrap:anywhere}
+#history-items{justify-content:center;min-width:0}
+#history-items button{max-width:100%}
+#clear-history{color:var(--muted)}
+
+/* 搜索区与说明区都参与布局。长标题或联合检索的控件会撑开主图，不会覆盖彼此。 */
+.stage{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;gap:45px;
+  padding:30px var(--pad) 38px;min-height:clamp(480px,65svh,880px);background:linear-gradient(155deg,#304739,#18291f 63%,var(--bg))}
+#backdrop,.stage:after{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-2}
+#backdrop{object-fit:cover;object-position:50% 56%}
+.stage:after{content:"";z-index:-1;background:linear-gradient(180deg,#06100ca8,transparent 42%),
+ linear-gradient(0deg,var(--bg),rgba(9,17,12,.62) 29%,transparent 66%),linear-gradient(90deg,#09160e70,transparent 70%)}
+.stage.idle #backdrop{opacity:.32}
+/* 空闲和加载期间仍显示索引总量，避免没有命中时无法确认建库状态。 */
+#index-status{color:var(--muted);font-size:14px}
+.search-bar{align-items:flex-start;flex-wrap:wrap;gap:14px}
+form{flex:1;max-width:clamp(530px,45vw,800px);min-width:min(100%,300px);gap:16px;padding:6px 6px 6px 23px;border-radius:32px;
+  background:var(--glass);box-shadow:0 1px 10px #07140a1f}
+form:focus-within{box-shadow:0 0 0 2px var(--lime)}
+form>svg{width:21px;height:21px;stroke-width:2}
 #query,#upload{flex:1;min-width:0}
-#query{background:transparent;border:0;padding:6px 0;font-size:18px;outline:none}
-#upload{position:relative;gap:12px;cursor:pointer;height:52px;border-radius:15px}
+#query{background:none;border:none;outline:none;padding:6px 0;font-size:18px}
+#query::placeholder{color:var(--muted)}
+#upload{position:relative;cursor:pointer;height:42px}
 #file{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-#upload:focus-within{outline:2px solid #86a8ff}
-#filename{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#preview{height:44px;width:65px;object-fit:contain;border-radius:7px}
-#go{border-radius:30px;background:var(--blue);height:52px;width:134px;font-size:17px;font-weight:bold;flex:none;gap:10px;display:flex;align-items:center;justify-content:center;color:white}
-#go:hover{background:#2146ce}
-#go:disabled{opacity:.68;cursor:wait}
-#hint,#notice{text-align:center;margin:15px 0 0}
-#notice{color:var(--blue)}
+#upload:focus-within{outline:2px solid var(--lime)}
+#preview{height:38px;width:52px;object-fit:contain;border-radius:6px}
+#filename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+form.upload>svg{display:none}
+form.joint #upload{max-width:164px;border-right:1px solid #657a68;padding-right:10px}
+form.dragging{outline:3px dashed var(--lime)}
+#go,#apply,.tabbar [aria-selected=true]{background:var(--lime);color:var(--bg);font-weight:bold}
+#go{height:42px;width:96px;border-radius:30px;flex:none}
+#go:hover,#apply:hover,.tabbar [aria-selected=true]:hover{background:#e8ffb6;color:#102010}
+#go:disabled{cursor:wait}
+.filters{padding:7px 0;flex-wrap:wrap;gap:8px}
+select{appearance:none;border:1px solid #536156;border-radius:24px;height:40px;padding:0 32px 0 14px;min-width:102px;max-width:150px;
+  background:var(--glass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23e6ede5' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") right 13px center no-repeat;font-size:14px;text-overflow:ellipsis}
+option{background:var(--surface);color:var(--ink)}
+select.active{border-color:var(--lime);color:var(--lime)}
+#limit{min-width:0;width:72px}
+#filter-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:4px}
+.mix,#hint,#notice{width:fit-content;max-width:100%;border-radius:20px;background:var(--glass);font-size:14px;padding:8px 16px;margin:10px 0 0}
+.mix{flex-wrap:wrap}
+#weight{width:min(32vw,230px);accent-color:var(--lime);cursor:pointer}
+#weight-label{font-variant-numeric:tabular-nums}
 #notice:empty{display:none}
-#notice.error{color:#b32d37}
-.row{margin:44px 0 18px;gap:10px;flex-wrap:wrap}
-h2{margin:0;font-size:22px}
-.options{gap:16px}
-select{color:#455578;background:transparent;border:0;padding:3px}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:21px}
-article{min-width:0;border-radius:16px;background:white;padding:9px;box-shadow:0 3px 0 #e4eaf4;overflow-wrap:anywhere}
-.photo{display:block;width:100%;border-radius:11px;overflow:hidden;background:var(--pale)}
-.photo img{width:100%;aspect-ratio:105/55;object-fit:contain;display:block;transition:transform .2s}
-.photo:hover img{transform:scale(1.025)}
-.info{padding:15px 7px 13px}
-.rank{background:var(--pale);color:var(--muted);border-radius:6px;text-align:center;font-size:14px;font-weight:bold;padding:1px 11px}
-article:first-child .rank{background:var(--blue);color:white}
-.score{font-weight:bold;font-size:17px;color:var(--blue)}
-a{display:block;color:inherit;font-size:17px;font-weight:700;text-decoration:none;margin-top:10px;line-height:1.25}
-a:hover{color:var(--blue);text-decoration:underline}
-.info p{margin:10px 0 0;font-size:15px;color:#4a5975}
-details{padding:10px 22px;margin-top:28px;border-radius:15px;background:white}
-summary{list-style:none;display:flex;align-items:center;gap:30px}
+#notice.error{color:#ffb7aa}
+#notice.busy:before{content:'';display:inline-block;width:12px;height:12px;border:2px solid #64785b;border-top-color:var(--lime);border-radius:50%;vertical-align:-2px;margin-right:10px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#empty{font:clamp(22px,3vw,42px)/1.4 Georgia,"Microsoft YaHei",serif;color:#d6e4d7}
+#enlarge{position:absolute;inset:0;width:100%;height:100%;z-index:-1;cursor:zoom-in}
+#enlarge:focus-visible{outline-offset:-5px}
+#feature{display:flex;gap:32px;align-items:flex-end;justify-content:space-between;text-shadow:0 1px 9px #06120977;pointer-events:none}
+#feature a,#feature button{pointer-events:auto}
+.copy{min-width:0;max-width:min(65vw,1020px);overflow-wrap:anywhere}
+.meta{gap:18px;letter-spacing:.06em;font-weight:bold;font-size:13px;text-transform:uppercase;flex-wrap:wrap}
+#position,#score,.thumb-score,.axis{font-family:Consolas,monospace}
+#position{color:var(--lime);font-size:17px;white-space:nowrap}
+#category{display:flex;align-items:center;gap:18px}
+#category:before{content:"";width:44px;height:1px;background:var(--lime)}
+h2{font:normal clamp(32px,3.72vw,72px)/1.14 Georgia,"Times New Roman",serif;letter-spacing:-.017em;margin:19px 0 15px}
+#description{font-size:clamp(15px,1.32vw,20px);line-height:1.42;color:#eff3ea;margin:0;max-width:72ch}
+#headline,#description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#description{-webkit-line-clamp:2}
+#feature.text-result #description{-webkit-line-clamp:5}
+.controls{flex:none}
+.controls small{color:var(--lime);font-weight:bold;display:block;font-size:14px}
+#score{display:block;font-size:clamp(33px,3.14vw,56px);line-height:1.35}
+.arrows{gap:15px;margin-top:13px}
+.arrows button{border:1px solid #ffffffbd;border-radius:50%;width:48px;height:48px;background:#0b180e3d}
+.arrows button:hover{border-color:var(--lime);background:var(--glass)}
+.arrows svg{width:23px;height:23px}
+.pill{background:#0c1a12a6;border:1px solid #ffffff60;font-weight:normal;letter-spacing:0;font-size:13px;padding:5px 13px;white-space:nowrap}
+
+/* 五张缩略图占满一行。更多结果可横向滚动，较少结果仍保持相同宽度。 */
+#cards{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 64px) / 5);gap:16px;overflow-x:auto;
+  scroll-snap-type:x proximity;scroll-padding:var(--pad);padding:6px var(--pad) 16px;scrollbar-color:#607457 var(--bg);scrollbar-width:thin}
+.thumb{scroll-snap-align:start;position:relative;aspect-ratio:1.95;border-radius:7px;background:var(--surface);min-width:0;overflow:hidden}
+.thumb[aria-current=true]{outline:3px solid var(--lime);outline-offset:1px}
+.thumb:hover{outline:2px solid #d5fa8aab}
+.thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.thumb-score{position:absolute;bottom:8px;left:9px;background:#0a130de3;padding:2px 8px;border-radius:5px;font-size:14px;font-weight:bold}
+.thumb[aria-current=true] .thumb-score{color:var(--lime)}
+.thumb-text{font-size:13px;position:absolute;inset:8px 10px 36px;overflow:hidden;text-align:left;overflow-wrap:anywhere}
+
+.bottom{margin:4px var(--pad) 0;padding:13px 0 20px;border-top:1px solid var(--line)}
+summary{list-style:none;gap:22px;flex-wrap:wrap;min-height:42px}
 summary::-webkit-details-marker{display:none}
-summary b{font-size:17px}
-summary small{display:block;font-size:12px;margin-top:4px}
-summary:after{content:"";width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg)}
-details[open] summary:after{transform:rotate(225deg)}
-.overview{flex:1;min-width:0}
-canvas{width:100%;display:block;height:48px}
-.axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
-.chart{overflow-x:auto;margin-top:12px}
-#plot{display:block;width:100%;min-width:600px}
-footer{margin-top:35px;gap:8px;flex-wrap:wrap;font-size:12px}
-dialog{width:min(950px,94vw);border:0;border-radius:16px;padding:18px;color:inherit}
-dialog::backdrop{background:#101834b8}
-dialog img{display:block;width:100%;max-height:65vh;object-fit:contain;border-radius:10px}
-dialog .row{margin:0 0 12px}
-dialog button{color:var(--blue);padding:4px}
-dialog p{margin-bottom:4px}
-@media(max-width:860px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:590px){
- main{padding-top:20px}.brand{font-size:22px}.logo{width:19px;height:19px}
- #status,.options{font-size:12px}#count{font-size:14px;margin:0 3px}
- form{gap:12px;padding:6px 6px 6px 17px}#query{font-size:16px}#go{width:78px;height:45px;font-size:15px}
- #go svg,.options span,form.upload>svg{display:none}
- .grid{grid-template-columns:1fr;gap:17px}.row{margin:32px 0 13px}h2{font-size:19px}
- summary{gap:14px}summary b{font-size:15px}details{padding:10px 14px}
+summary b{display:flex;align-items:center;gap:10px}
+summary svg,summary small,.stats strong,.export button,.detail-actions button,dialog .row button{color:var(--lime)}
+summary small{font-size:13px}
+details[open] summary small:before{content:"收起图表 ↑"}
+details:not([open]) summary small:before{content:"查看完整图表 →"}
+.overview{width:clamp(160px,21vw,380px);min-width:0}
+canvas{width:100%;display:block}
+#spark{height:34px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.stats{margin-left:auto;gap:24px;font-size:14px;color:var(--muted);flex-wrap:wrap}
+#count{font-weight:normal;color:inherit}
+#elapsed{font-variant-numeric:tabular-nums}
+.tabbar{gap:9px;margin:20px 0}
+.chart{overflow-x:auto;border-radius:10px}
+#plot,#secondary{display:block;width:100%;min-width:650px;height:auto}
+.export{margin:15px 0}
+#steps{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+#steps div{background:var(--surface);padding:16px;border-radius:10px;overflow-wrap:anywhere}
+#steps b,#steps span,#steps code{display:block}
+#steps b{color:var(--lime);font-size:14px;margin-bottom:6px}
+#steps code{color:var(--muted);margin-top:6px}
+footer,small{color:var(--muted)}
+footer{font-size:12px;flex-wrap:wrap;margin-top:12px}
+dialog{width:min(960px,94vw);border:1px solid var(--line);border-radius:16px;padding:20px;color:inherit;background:var(--bg);overflow-wrap:anywhere}
+dialog::backdrop{background:#020805df}
+dialog img{display:block;width:100%;max-height:60vh;object-fit:contain;margin:12px 0}
+dialog a{display:block;font:24px/1.25 Georgia,serif;margin-top:14px}
+dialog p{color:#dde4dd}
+#close{flex:none}
+@media(max-width:1030px){
+ nav{gap:24px}
+ .tools{gap:12px}
+ .tools svg{display:none}
+ .filters select{max-width:110px}
+ .copy{max-width:73vw}
+ .stage{min-height:60svh}
+ #cards{grid-auto-columns:calc((100% - 48px) / 4)}
+ .stats{gap:14px}
+ summary{gap:14px}
 }
+@media(max-width:850px){
+ header{grid-template-columns:auto 1fr;gap:0;padding-top:12px}
+ h1{font-size:30px}
+ nav{grid-area:2 / 1 / 3 / 3;justify-content:space-between;gap:10px}
+ nav button{padding:12px 0}
+ .tools svg{display:block}
+ .search-bar{flex-direction:column;gap:6px}
+ form{width:100%;max-width:none}
+ .filters{width:100%;gap:6px}
+ .filters select{max-width:none;flex:1;min-width:0}
+ .filters #limit{flex:0 0 70px}
+ #cards{grid-auto-columns:calc((100% - 32px) / 3)}
+ .stats{width:100%;justify-content:flex-start}
+ .overview{flex:1}
+ #steps{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+ :root{--pad:16px}
+ nav button{font-size:14px}
+ .tools{gap:14px;font-size:13px}
+ .tools button{gap:4px}
+ .tools svg{width:14px}
+ .stage{padding-block:16px 22px;min-height:clamp(470px,63svh,650px);gap:78px}
+ form{padding:5px 5px 5px 15px;gap:10px}
+ form.joint{flex-wrap:wrap;border-radius:22px;padding:8px 12px}
+ form.joint #upload{max-width:none;flex-basis:100%;border:0;border-bottom:1px solid #526750}
+ #query{font-size:16px}
+ #go{width:72px;height:38px}
+ .filters select{padding:0 16px 0 8px;background-position:right 6px center;background-size:9px;height:35px;font-size:12px}
+ .filters #limit{flex-basis:50px}
+ #hint,.mix{font-size:12px}
+ #feature{flex-direction:column;gap:14px;align-items:stretch}
+ .copy{max-width:none}
+ h2{font-size:clamp(24px,6.9vw,34px);margin:12px 0 10px}
+ .meta,#position{font-size:12px;gap:10px}
+ #category{gap:8px}
+ #category:before{width:20px}
+ .pill{padding:4px 9px;flex:none;font-size:12px}
+ #similar{margin-left:auto}
+ #description{font-size:14px;-webkit-line-clamp:3}
+ .controls{display:flex;align-items:center;gap:10px}
+ #score{font-size:25px}
+ .arrows{margin:0 0 0 auto;gap:10px}
+ .arrows button{width:39px;height:39px}
+ #cards{grid-auto-columns:42%;gap:10px;padding-bottom:11px}
+ .thumb{aspect-ratio:1.65}
+ .thumb-score{bottom:5px;left:5px;font-size:12px}
+ summary,.stats{font-size:13px;gap:10px}
+ summary small{font-size:12px}
+ .tabbar{gap:6px}
+ .tabbar button{font-size:13px;padding:6px 10px}
+}
+@media(max-width:380px){
+ .tools svg,#category:before{display:none}
+ .filters select{font-size:11px;padding-left:5px}
+ .meta{gap:7px;letter-spacing:0}
+}
+@media(prefers-reduced-motion:reduce){#notice.busy:before{animation:none}}
 </style>
 </head>
 <body>
 <main>
 <header>
-  <div class="brand"><span class="logo" aria-hidden="true"></span>Findly</div>
-  <div id="status">图文库 <strong id="count">…</strong> 条记录</div>
+  <h1 aria-label="Findly 多模态图文检索">Findly<span>.</span></h1>
+  <!-- data-mode 与 app.py 的检索模式一一对应，切换时复用同一个表单。 -->
+  <nav aria-label="检索方式">
+    <button id="words" data-mode="t2i" aria-pressed="true">以文搜图</button>
+    <button id="pictures" data-mode="i2t" aria-pressed="false">以图搜文</button>
+    <button data-mode="i2i" aria-pressed="false">以图搜图</button>
+    <button data-mode="joint" aria-pressed="false">图文联合</button>
+  </nav>
+  <div class="tools">
+    <button id="examples" aria-controls="examples-panel" aria-expanded="false" title="推荐搜索">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg>推荐</button>
+    <button id="toggle-history" aria-controls="history" aria-expanded="false" title="最近搜索">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>历史</button>
+    <button id="save" title="导出结果为 CSV" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M3 21h18"/></svg>导出</button>
+  </div>
 </header>
-<h1>多模态图文检索</h1>
-<nav aria-label="检索方式">
-  <button id="words" aria-pressed="true">以文搜图</button>
-  <button id="pictures" aria-pressed="false">以图搜文</button>
-</nav>
-<form id="search-form">
-  <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#67748d" stroke-width="2.2" aria-hidden="true">
-    <circle cx="10" cy="10" r="8"/><path d="M16 16l7 7"/>
-  </svg>
-  <input id="query" name="text" type="search" maxlength="500" required value="a surfer riding a wave" placeholder="用英文描述图片" aria-label="搜索文字">
-  <label id="upload" hidden>
-    <img id="preview" alt="上传预览" hidden>
-    <span id="filename">选择一张图片</span>
-    <input id="file" name="image" type="file" accept="image/jpeg,image/png,image/webp" aria-label="选择图片" disabled required>
-  </label>
-  <button id="go" type="submit">搜索
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-      <path d="M3 12h17m-7-7 7 7-7 7"/>
-    </svg>
-  </button>
-</form>
-<p id="hint" hidden>点击选择 JPG、PNG 或 WebP 图片，最大 8 MB。</p>
-<p id="notice" role="status"></p>
-<section aria-labelledby="results-title">
-  <div class="row">
-    <h2 id="results-title">最佳匹配</h2>
-    <div class="options">
-      <span id="order" hidden>按相似度从高到低</span>
-      <select id="limit" name="k" form="search-form" aria-label="返回结果数量">
-        <option value="1">前 1 条</option><option value="3" selected>前 3 条</option>
-        <option value="5">前 5 条</option><option value="10">前 10 条</option>
-      </select>
+<div class="panel" id="history" hidden>
+  <div id="history-items"></div><button id="clear-history">清空记录</button>
+</div>
+<div class="panel" id="examples-panel" hidden>
+  <button>a lake in the mountains</button><button>a surfer riding a wave</button>
+  <button>a panda</button><button>snowy mountains</button><button>a red sports car</button><button>modern architecture</button>
+</div>
+<!-- 主图按容器裁剪。下方 viewer 详情框保留原图比例和未截断的标题、图注。 -->
+<section class="stage idle" id="stage" aria-label="检索与当前匹配">
+  <img id="backdrop" alt="" hidden>
+  <button id="enlarge" aria-label="查看原图和完整图注" hidden></button>
+  <div class="inputs">
+    <div class="search-bar">
+      <form id="search-form">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M16 16l6 6"/></svg>
+        <label id="upload" hidden>
+          <img id="preview" alt="上传预览" hidden>
+          <span id="filename">选择一张图片</span>
+          <input id="file" name="image" type="file" accept="image/jpeg,image/png,image/webp" aria-label="选择图片" disabled>
+        </label>
+        <input id="query" name="text" type="search" maxlength="500" required value="a lake in the mountains" placeholder="用英文描述图片" aria-label="搜索文字">
+        <button id="go" type="submit">检索</button>
+      </form>
+      <div id="filters" class="filters">
+        <select id="topic" aria-label="主题"><option value="">全部主题</option></select>
+        <select id="section" aria-label="栏目"><option value="">全部栏目</option></select>
+        <select id="year" aria-label="年份"><option value="">全部年份</option></select>
+        <select id="limit" name="k" form="search-form" aria-label="返回结果数量" title="返回结果数量">
+          <option>1</option><option>3</option><option selected>5</option><option>10</option>
+        </select>
+      </div>
+    </div>
+    <div id="filter-actions" hidden><button id="reset">重置</button><button id="apply">应用筛选</button></div>
+    <p id="hint" hidden>点击选择、拖入或粘贴图片，支持 JPG、PNG、WebP，最大 8 MB。</p>
+    <div id="mix" class="mix" hidden>
+      <input id="weight" aria-label="图片权重" type="range" min="0" max="100" step="5" value="50">
+      <output id="weight-label" for="weight">图片 50% · 文字 50%</output>
+    </div>
+    <p id="notice" role="status"></p>
+  </div>
+  <div id="empty"></div>
+  <div id="feature" hidden>
+    <div class="copy" aria-live="polite" aria-atomic="true">
+      <div class="meta">
+        <span id="position"></span><span id="category"></span>
+        <button id="similar" class="pill">搜相似</button>
+        <button id="more" class="pill">详情</button>
+      </div>
+      <h2><a id="headline" target="_blank" rel="noopener noreferrer"></a></h2>
+      <p id="description"></p>
+    </div>
+    <div class="controls">
+      <small>相似度</small><span id="score"></span>
+      <div class="arrows">
+        <button id="prev" aria-label="上一条" title="上一条（←）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
+        <button id="next" aria-label="下一条" title="下一条（→）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg></button>
+      </div>
     </div>
   </div>
-  <div id="cards" class="grid"></div>
+</section>
+<!-- ui.js 每次收到新结果后重建缩略图。单击缩略图只换主图，不重新请求。 -->
+<div id="cards" role="group" aria-label="检索结果，按相似度从高到低排列" hidden></div>
+<div class="bottom">
+  <div id="index-status"><span id="status"><strong id="count">…</strong> 条记录</span></div>
   <details id="distribution" hidden>
     <summary>
-      <div><b>相似度分布</b><small>按行分组取峰值</small></div>
-      <div class="overview">
-        <canvas id="spark" width="1800" height="96" aria-label="各组最高相似度"></canvas>
-        <div class="axis"><span id="first"></span><span id="last"></span></div>
+      <b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21v-9m6 9V5m6 16V9m6 12V2" stroke-width="3"/></svg>相似度分布</b>
+      <div class="overview" title="按相邻 CSV 行分组，展示各组最高相似度">
+        <canvas id="spark" width="900" height="96" aria-label="各组最高相似度"></canvas>
       </div>
+      <small></small>
+      <span class="stats"><span id="elapsed" title="服务端处理耗时"></span><strong>N24</strong></span>
     </summary>
-    <div class="chart"><img id="plot" alt="按 CSV 行号排列的全部候选余弦相似度，深蓝色标出最高分"></div>
-    <small id="summary"></small>
+    <div class="axis"><span id="first"></span><span>按 CSV 行分组取峰值</span><span id="last"></span></div>
+    <div class="tabbar" role="tablist" aria-label="检索分析">
+      <button role="tab" data-tab="all" aria-selected="true">完整柱状图</button>
+      <button role="tab" data-tab="top" aria-selected="false">前 K 名</button>
+      <button role="tab" data-tab="hist" aria-selected="false">分数直方图</button>
+      <button role="tab" data-tab="time" aria-selected="false">耗时分析</button>
+      <button role="tab" data-tab="steps" aria-selected="false">计算过程</button>
+    </div>
+    <div id="steps" hidden></div>
+    <!-- plot 展示服务端完整图表，secondary 供浏览器绘制前 K 名、直方图和耗时图。 -->
+    <div class="chart"><img id="plot" alt="按 CSV 行号排列的全部候选余弦相似度，深蓝色标出最高分">
+      <canvas id="secondary" width="1600" height="480" hidden></canvas>
+    </div>
+    <div class="export"><small id="summary"></small><button id="save-plot">下载图表</button></div>
   </details>
-</section>
+</div>
 <footer><span>The New York Times / N24News</span><span>OpenCLIP ViT-B-32</span></footer>
 </main>
 <dialog id="viewer" aria-labelledby="photo-title">
@@ -148,179 +342,8 @@ dialog p{margin-bottom:4px}
   <img id="full" alt="">
   <a id="photo-title" target="_blank" rel="noopener noreferrer"></a>
   <p id="caption"></p>
+  <div class="detail-actions"><button id="use-image">查找相似图片</button><button id="use-joint">用这张图联合检索</button></div>
 </dialog>
-<script>
-const el = id => document.getElementById(id);
-const form = el('search-form');
-const file = el('file');
-const query = el('query');
-const format = value => value.toLocaleString('en-US');
-let currentRequest;
-
-async function refresh() {
-  try {
-    const response = await fetch('/status');
-    if (!response.ok) throw Error();
-    const s = await response.json();
-    el('count').textContent = format(s.total);
-    el('status').title = '可检索图片 '+format(s.images)+' 张，文本 '+format(s.texts)+' 条';
-    if (s.images !== s.total || s.texts !== s.total) {
-      el('count').textContent = format(s.total)+'（图片 '+format(s.images)+' · 文本 '+format(s.texts)+'）';
-    }
-  } catch {
-    el('count').textContent = '—';
-    el('status').title = '无法读取索引，请检查本地服务';
-  }
-}
-
-// 输入变更时丢弃上一次的请求，避免慢响应覆盖新结果。
-function clearResults() {
-  currentRequest?.abort();
-  el('cards').replaceChildren();
-  el('distribution').hidden = el('order').hidden = true;
-  el('notice').textContent = '';
-  el('go').disabled = false;
-}
-function switchMode(upload) {
-  if (query.disabled === upload) return;
-  clearResults();
-  el('words').setAttribute('aria-pressed', !upload);
-  el('pictures').setAttribute('aria-pressed', upload);
-  file.disabled = el('upload').hidden = el('hint').hidden = !upload;
-  query.disabled = query.hidden = upload;
-  form.classList.toggle('upload', upload);
-  if (!upload) query.focus();
-}
-el('words').onclick = () => switchMode(false);
-el('pictures').onclick = () => switchMode(true);
-query.oninput = clearResults;
-file.onchange = () => {
-  clearResults();
-  const f = file.files[0];
-  const preview = el('preview');
-  URL.revokeObjectURL(preview.src);
-  el('filename').textContent = f ? f.name : '选择一张图片';
-  preview.hidden = !f || f.size > 8388608;
-  if (!preview.hidden) preview.src = URL.createObjectURL(f);
-  if (f?.size > 8388608) showError('请选择不超过 8 MB 的图片');
-};
-
-function showError(message) {
-  el('notice').className = 'error';
-  el('notice').textContent = message;
-}
-function setLink(link, item) {
-  link.href = item.url;
-  link.textContent = item.headline;
-}
-function openPhoto(r) {
-  el('full').src = r.image;
-  el('full').alt = r.headline;
-  el('caption').textContent = r.caption;
-  el('record').textContent = 'CSV 第 '+r.id+' 行 · 相似度 '+r.score.toFixed(4);
-  setLink(el('photo-title'),r);
-  el('viewer').showModal();
-}
-el('close').onclick = () => el('viewer').close();
-
-// 文搜图以照片为主，图搜文直接显示图注。新闻标题可跳转原文。
-function card(r, i) {
-  const item = document.createElement('article');
-  if (r.image) {
-    const button = document.createElement('button');
-    button.className = 'photo';
-    button.setAttribute('aria-label', '查看大图和图注：'+r.headline);
-    const img = new Image();
-    img.src = r.image;
-    img.alt = r.headline;
-    button.append(img);
-    button.onclick = () => openPhoto(r);
-    item.append(button);
-  }
-  const info = document.createElement('div');
-  info.className = 'info';
-  info.innerHTML = '<div class="meta"><span class="rank"></span><strong class="score"></strong></div><a target="_blank" rel="noopener noreferrer"></a>';
-  info.querySelector('.rank').textContent = String(i+1).padStart(2,'0');
-  const score = info.querySelector('.score');
-  score.textContent = r.score.toFixed(4);
-  score.title = '余弦相似度 · CSV 第 '+r.id+' 行';
-  setLink(info.querySelector('a'),r);
-  if (query.disabled && r.caption) {
-    const caption = document.createElement('p');
-    caption.textContent = r.caption;
-    info.append(caption);
-  }
-  item.append(info);
-  return item;
-}
-
-// 缩略图按组展示峰值，展开后保留完整的 Matplotlib 图表。
-function drawChart(data) {
-  const chart = el('distribution');
-  chart.hidden = false;
-  el('plot').src = 'data:image/png;base64,' + data.plot;
-  el('summary').textContent = format(data.count)+' 个候选 · 按 CSV 行号排列，圆点标记最高分';
-  chart.querySelector('.overview').hidden = chart.querySelector('summary small').hidden = !data.overview;
-  if (!data.overview) {
-    chart.open = true;
-    return;
-  }
-  const {peaks,first,last} = data.overview;
-  const canvas = el('spark');
-  const ctx = canvas.getContext('2d');
-  const step = canvas.width/peaks.length;
-  const high = Math.max(...peaks);
-  const low = Math.min(0,...peaks);
-  const scale = (canvas.height-16)/(Math.max(high,0)-low || 1);
-  const baseline = canvas.height-8+low*scale;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  const best = peaks.indexOf(high);
-  peaks.forEach((value,i) => {
-    const x = step*(i+.5);
-    const width = Math.min(44,step*.7);
-    ctx.fillStyle = i === best ? '#3257e7' : '#90adfc';
-    ctx.fillRect(x-width/2,baseline,width,-value*scale);
-    if (i === best) {
-      ctx.beginPath();
-      ctx.arc(x,baseline-value*scale,6,0,2*Math.PI);
-      ctx.fill();
-    }
-  });
-  el('first').textContent = format(first);
-  el('last').textContent = first === last ? '' : format(last);
-}
-form.onsubmit = async event => {
-  event.preventDefault();
-  clearResults();
-  if (!query.disabled && !query.value.trim()) return showError('请输入搜索文字');
-  if (!file.disabled && file.files[0]?.size > 8388608) return showError('请选择不超过 8 MB 的图片');
-  currentRequest = new AbortController();
-  const {signal} = currentRequest;
-  el('go').disabled = true;
-  el('notice').className = '';
-  el('notice').textContent = '正在计算相似度…';
-  try {
-    const response = await fetch('/search', {method:'POST',body:new FormData(form),signal});
-    const data = await response.json();
-    if (signal.aborted) return;
-    if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : '请检查输入内容');
-    el('cards').replaceChildren(...data.matches.map(card));
-    el('order').hidden = false;
-    drawChart(data);
-    el('notice').textContent = '';
-  } catch (error) {
-    if (!signal.aborted) showError(error.message);
-  } finally {
-    if (!signal.aborted) el('go').disabled = false;
-  }
-};
-el('limit').onchange = () => {
-  if (form.checkValidity()) form.requestSubmit();
-};
-refresh();
-setInterval(refresh,30000);
-// 首屏使用真实检索结果，用户可直接换词或切换至图片上传。
-form.requestSubmit();
-</script>
+<script src="/ui.js"></script>
 </body>
 </html>

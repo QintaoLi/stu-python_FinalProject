@@ -2,6 +2,8 @@ import numpy as np
 from image_encoder import LayerNorm, TransformerBlock
 
 
+# 文字先被转成编号，再查表得到每个位置的向量。文本分支和图像分支使用同一套层结构，各自加载权重。
+# 文本只允许关注当前位置及之前的词。结束标记 EOT 能看见前面的整句，适合用来表示一句话。
 class TextEncoder:
     def __init__(self, weights):
         self.embedding = weights['token_embedding.weight'] # [49408,512]
@@ -16,6 +18,7 @@ class TextEncoder:
     def embed(self, tokens):
         """Provided: Look up word vectors and add the learned positions."""
         # Step 1: Gather one 512-feature vector per token; [B,77,512].
+        # tokens 形状为 [B,77]。每个整数都是词表的行号，查表后新增一个 512 维特征轴。
         words = self.embedding[tokens]
 
         # Step 2: Add positions by broadcasting over the batch axis.
